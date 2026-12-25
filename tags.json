@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "operatorz",
+  "kind": "instrument",
+  "style": "polysynth",
+  "family": "Synth",
+  "tags": [
+    "fm",
+    "digital",
+    "6-operator",
+    "sysex",
+    "mpe",
+    "polyphonic"
+  ],
+  "clap": [
+    "instrument",
+    "synthesizer",
+    "stereo"
+  ],
+  "vst3": "Instrument|Synth"
+}

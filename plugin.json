@@ -1,0 +1,19 @@
+{
+  "name": "Operatorz",
+  "manufacturer": "GreasyCratez",
+  "version": "0.2.0",
+  "uid": "Oprz",
+  "category": "Synth",
+  "url": "https://greasy.wtf/cratez",
+  "description": "Two complete six-operator FM synthesizers under one keyboard, played alone, layered or split, in the manner of the 1983 flagship: 32 algorithms, four-rate envelopes, keyboard scaling, and key pressure that reaches each operator by its own amount. Beyond the original: Link sends one synthesizer into the other for twelve-operator stacks, eight operator waves, a filter and stacked voices per channel, Mutate, chorus, delay and reverb, MPE. It opens 32-voice FM bank files (.syx) from your drive. 64 voices, 64 performances.",
+  "license": "MIT",
+  "kind": "instrument",
+  "supportsMPE": true,
+  "file32": "VST/operatorz-arm32.so",
+  "file64": "VST/operatorz-arm64.so",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "author": "GreasyCratez"
+}

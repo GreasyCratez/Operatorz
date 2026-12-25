@@ -1,0 +1,20 @@
+{
+  "id": "operatorz",
+  "name": "Operatorz",
+  "author": "GreasyCratez",
+  "repo": "GreasyCratez/Operatorz",
+  "kind": "instrument",
+  "license": "MIT",
+  "summary": "Two six-operator FM synthesizers under one keyboard: single, dual or split, 32 algorithms, four-stage envelopes, key touch per operator, and reads 32-voice .syx banks. Adds twelve-operator Link, eight operator waves, a filter per channel, voice stacking, mutate, effects and MPE. Up to 32 notes, 64 voices and 64 programs.",
+  "style": "polysynth",
+  "tags": [
+    "fm",
+    "digital",
+    "6-operator",
+    "sysex",
+    "mpe",
+    "polyphonic"
+  ],
+  "min_os": "3.10.1",
+  "screenshot": "https://raw.githubusercontent.com/GreasyCratez/Operatorz/v0.2.0/docs/screenshots/operatorz.png"
+}
