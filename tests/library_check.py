@@ -127,7 +127,7 @@ r.put("mode", 1); r.run(0.2); r.note(69, 100)
 loud = r.run(0.5)
 check(0.02 < loud < 1.0, "and it sounds (peak %.3f)" % loud)
 r.note(69, 0)
-(folder / "second.syx").write_bytes(bank(["TWO %d" % (n + 1) for n in range(32)]))
+(folder / "second.SYSEX").write_bytes(bank(["TWO %d" % (n + 1) for n in range(32)]))
 r.put("bank", 0); r.run(0.3, 0.3); r.put("bank", 3); r.run(0.3, 0.3)
 names = {r.text("t5")}
 r.put("bank", 2); r.run(0.3, 0.3)

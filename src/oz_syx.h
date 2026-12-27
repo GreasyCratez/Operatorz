@@ -1,5 +1,5 @@
 // oz_syx.h - voice banks for Operatorz: the 32-voice system-exclusive files that six-operator FM instruments of the 1980s send
-// and that people have kept ever since (.syx), and the search for them. Worker thread only (allocates, does I/O).
+// and that people have kept ever since (.syx, .sysex), and the search for them. Worker thread only (allocates, does I/O).
 //
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 GreasyCratez
@@ -128,7 +128,7 @@ inline void findSyx(const std::string& dir, int depth, std::vector<std::string>&
     while (dirent* e = readdir(d)) {
         const std::string n = e->d_name;
         if (n.empty() || n[0] == '.') continue;
-        if (endsWith(n, ".syx")) files.push_back(dir + "/" + n);
+        if (endsWith(n, ".syx") || endsWith(n, ".sysex")) files.push_back(dir + "/" + n);
         else if (e->d_type != DT_REG && depth > 0) dirs.push_back(dir + "/" + n);
         if (files.size() + dirs.size() > 5000) break;
     }
@@ -169,7 +169,7 @@ inline std::vector<BankFile> listBanks(const std::vector<std::string>& places, s
     for (auto& f : files) {
         const int n = int(readSyx(readFile(f)).size());
         std::string s = f.substr(f.find_last_of('/') + 1);
-        s.resize(s.size() - 4);
+        s.resize(s.find_last_of('.'));                  // .syx or .sysex
         for (int k = 0; k < n && out.size() < most; k++) {
             BankFile b;
             b.path = f; b.part = k;

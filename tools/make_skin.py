@@ -31,8 +31,14 @@ for path in (args.out, args.preview):
     path.mkdir(parents=True, exist_ok=True)
 P = json.loads(args.params.read_text())["params"]
 assert len(P) >= len(panel.params) and all(p["name"] == q[1] for p, q in zip(P, panel.params)), "panel.py and the build disagree"
-P = P[:len(panel.params)]          # the MPE settings after them get their own page from the SDK's build
-ID = panel.ID
+ID = dict(panel.ID)
+BROWSER = {p["name"]: p for p in P}          # the file browser's keys and names come after the MPE settings
+P = P[:len(panel.params)] + [None] * (len(P) - len(panel.params))
+for pid, name in ([("br_r%d" % n, "File Row %d" % n) for n in range(1, 9)] + [("br_n%d" % n, "File Name %d" % n) for n in range(1, 9)]
+                  + [("br_up", "Files Up"), ("br_prev", "Files Prev"), ("br_next", "Files Next"), ("br_path", "Files Path")]):
+    ID[pid] = BROWSER[name]["index"]
+    P[ID[pid]] = BROWSER[name]
+FILE_DEMO = ["> az01-internal-sd", "> Lexar", "> My FM Banks", "brass.syx", "strings.sysex"]     # previews only, made up
 CHASSIS = here / "chassis"
 VALUE = (255, 122, 92)           # text on the big displays: behind red glass
 LCDINK = G.LCDINK                 # a cell's value: dark on the green LCD
@@ -50,7 +56,7 @@ def argb(c): return "ff%02x%02x%02x" % tuple(c[:3])
 
 
 def norm(i):
-    return float(DEMO[i][0])
+    return float(DEMO[i][0]) if i < len(DEMO) else 0.0
 
 
 assets = {}
@@ -199,6 +205,12 @@ def key(name, n):
     lit = norm(i) > 0.5 if many == 1 else int(round(norm(i) * (many - 1))) == val
     if lit:
         fg.alpha_composite(assets[on], b[:2])
+    if pid.startswith("br_r"):                                 # a row: its name on top, and the touch on top of that
+        n = int(pid[4:]) - 1
+        live("file %d" % n, ID["br_n%d" % (n + 1)], x0 + 16, y0, x1 - x0 - 24, y1 - y0, 28, "left", G.INK, show=False)
+        if n < len(FILE_DEMO):
+            live_text(x0 + 16, y0, x1 - x0 - 24, y1 - y0, FILE_DEMO[n], 28, G.INK)
+        kids.append(hit_button(title + " touch", val, many, where, remap=[("Data", handle(i))]))
     if pid == "voice":                                         # its name on top, and the touch on top of that
         live("name %d" % val, ID["t%d" % val], x0 + 46, y0, x1 - x0 - 52, y1 - y0, 28, "left", G.INK)
         kids.append(hit_button(title + " touch", val, many, where, remap=[("Data", handle(i))]))
@@ -240,6 +252,10 @@ def page(name):
         window()
     if name == "ALGORITHM":
         algorithm()
+    if name == "FILES":
+        x0, y0, x1, y1 = G.PATH
+        live("file path", ID["br_path"], x0 + 6, y0, x1 - x0 - 6, y1 - y0, 28, "left", G.INK, show=False)
+        live_text(x0 + 6, y0, x1 - x0 - 6, y1 - y0, "DRIVES", 28, G.INK)
     if name in G.BARS:
         bars(name)
     for n in range(len(G.keys(name))):

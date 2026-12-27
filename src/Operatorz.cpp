@@ -18,6 +18,7 @@
 // Parameter 0 is Volume, which the MPC nudges on every load.
 #include "oz_engine.h"
 #include "oz_syx.h"
+#include "gc_browser.h"
 #include "oz_bank.h"
 #include "gc_preset_report.h"
 #include "mpc_cc_map.h"
@@ -86,6 +87,15 @@ class Operatorz : public mpc::Plugin
     VoiceBank* bank_ = nullptr;                       // the audio thread's
     std::atomic<VoiceBank*> pending_{nullptr}, retired_{nullptr};
     std::vector<BankFile> files_;                     // the worker's
+    gcb::Browser browser_{brAccepts};                 // the worker's
+    int brKey_[gcb::kKeys] = {}, brLabel_[gcb::kRows + 1] = {};
+    std::string brText_[gcb::kRows + 1];               // under txt_
+    std::atomic<unsigned> brCmd_{0};
+    std::atomic<bool> brNew_{false};
+    std::atomic<int> picked_{0}, restored_{0};
+    std::vector<std::string> extra_;                  // the worker's: files opened in the browser
+    std::string keepPath_, restorePath_;              // under txt_
+    int keepPart_ = 0, restorePart_ = 0;
     int haveBank_ = -1;
     std::string plugin_;
     std::vector<std::string> labels_;                 // under txt_
@@ -101,7 +111,7 @@ class Operatorz : public mpc::Plugin
         i.vendor = "GreasyCratez";
         i.isInstrument = true;
         i.uniqueId = MPC_FOURCC('O', 'p', 'r', 'z');
-        i.version = 2000;                            // 0.2.0 = X*10000 + Y*1000 + Z*10
+        i.version = 2010;                            // 0.2.1 = X*10000 + Y*1000 + Z*10
         i.numInputs = 0;
         i.numOutputs = 2;
         i.tailSamples = 441000;
@@ -262,6 +272,22 @@ class Operatorz : public mpc::Plugin
             set(k, 0.0f); mark(k);
         }
         syncEdit();
+        for (int k = 0; k < gcb::kKeys; ++k)
+        {
+            if (get(brKey_[k]) < 0.5f) continue;
+            if (quiet_ <= 0) brCmd_.fetch_or(1u << k, std::memory_order_acq_rel);
+            set(brKey_[k], 0.0f); mark(brKey_[k]);
+        }
+        const int picked = picked_.exchange(0, std::memory_order_acq_rel);
+        if (picked > 0)                              // a file tapped in the browser: its first voice goes to the picked channel
+        {
+            put(kbank, (float)picked); lastBank_ = picked;
+            put(kvoice, 1.0f); lastVoice_ = 0;
+        }
+        const int back = restored_.exchange(0, std::memory_order_acq_rel);
+        if (back > 0 && at(kbank) >= kHouse) { put(kbank, (float)back); lastBank_ = back; }
+        if (brNew_.exchange(false, std::memory_order_acq_rel))
+            for (int r = 0; r <= gcb::kRows; ++r) flip(brLabel_[r]);
         const int bank = at(kbank), n = at(kvoice);
         if (bank != lastBank_)
         {
@@ -472,13 +498,20 @@ class Operatorz : public mpc::Plugin
         if (look_.exchange(false))
         {
             files_ = listBanks(voicePlaces(plugin_), kMaxBanks);
-            std::vector<std::string> l;
-            for (int b = 0; b < kHouse; ++b) l.push_back(kHouseName[b]);
-            for (auto& f : files_) l.push_back(f.label);
-            { std::lock_guard<std::mutex> lk(txt_); labels_.swap(l); }
+            const std::vector<std::string> browsed = extra_;
+            for (const std::string& f : browsed) addFile(f, (int)readSyx(readFile(f)).size());
+            nameBanks();
             mark(kbank);
             if (haveBank_ >= kHouse) haveBank_ = -1;
         }
+        std::string back;
+        { std::lock_guard<std::mutex> lk(txt_); back.swap(restorePath_); }
+        if (!back.empty())                                   // a project names the file it was using
+        {
+            const int i = addFile(back, (int)readSyx(readFile(back)).size());
+            if (i >= 0) { nameBanks(); restored_.store(kHouse + i + restorePart_, std::memory_order_release); haveBank_ = -1; }
+        }
+        browserRound();
         const int want = at(kbank);
         if (want == haveBank_) return;
         std::unique_ptr<VoiceBank> b;
@@ -492,6 +525,12 @@ class Operatorz : public mpc::Plugin
         if (!b) b.reset(new VoiceBank());
         b->index = want;
         haveBank_ = want;
+        {
+            std::lock_guard<std::mutex> lk(txt_);
+            const bool file = want >= kHouse && want - kHouse < (int)files_.size();
+            keepPath_ = file ? files_[(size_t)(want - kHouse)].path : std::string();
+            keepPart_ = file ? files_[(size_t)(want - kHouse)].part : 0;
+        }
         delete pending_.exchange(b.release(), std::memory_order_acq_rel);
     }
     static std::unique_ptr<VoiceBank> house(int n)
@@ -507,6 +546,69 @@ class Operatorz : public mpc::Plugin
         b->count = 32;
         return b;
     }
+    // ---- the file browser: the worker's side --------------------------------------------------------------------
+    void brTexts()
+    {
+        std::lock_guard<std::mutex> lk(txt_);
+        for (int r = 0; r < gcb::kRows; ++r) brText_[r] = browser_.row(r);
+        brText_[gcb::kRows] = browser_.where();
+    }
+    bool brFormat(int index, std::string& out)
+    {
+        for (int r = 0; r <= gcb::kRows; ++r)
+            if (index == brLabel_[r]) { std::lock_guard<std::mutex> lk(txt_); out = brText_[r]; return true; }
+        return false;
+    }
+    static bool brAccepts(const std::string& n) { return endsWith(n, ".syx") || endsWith(n, ".sysex"); }
+    void nameBanks()
+    {
+        std::vector<std::string> l;
+        for (int b = 0; b < kHouse; ++b) l.push_back(kHouseName[b]);
+        for (auto& f : files_) l.push_back(f.label);
+        std::lock_guard<std::mutex> lk(txt_);
+        labels_.swap(l);
+    }
+    // where a file's first bank is in files_, adding its banks when it is not in the voice folders; -1: it holds none
+    int addFile(const std::string& path, int parts)
+    {
+        for (size_t i = 0; i < files_.size(); ++i) if (files_[i].path == path && files_[i].part == 0) return (int)i;
+        parts = std::min(parts, kMaxBanks);
+        if (parts <= 0) return -1;
+        while ((int)files_.size() + parts > kMaxBanks) files_.pop_back();
+        const int first = (int)files_.size();
+        std::string s = path.substr(path.find_last_of('/') + 1);
+        s.resize(std::min(s.size(), s.find_last_of('.')));
+        for (int k = 0; k < parts; ++k)
+        {
+            BankFile b;
+            b.path = path; b.part = k;
+            b.label = parts > 1 ? fit(s, 15) + " " + std::to_string(k + 1) : fit(s, 18);
+            files_.push_back(b);
+        }
+        if (std::find(extra_.begin(), extra_.end(), path) == extra_.end()) extra_.push_back(path);
+        return first;
+    }
+    void browserRound()
+    {
+        const unsigned cmd = brCmd_.exchange(0, std::memory_order_acq_rel);
+        if (cmd == 0) return;
+        const std::string path = browser_.run(cmd);
+        if (!path.empty())
+        {
+            const int i = addFile(path, (int)readSyx(readFile(path)).size());
+            if (i < 0) browser_.say("No voices in that file");
+            else
+            {
+                nameBanks();
+                mark(kbank);
+                haveBank_ = -1;
+                picked_.store(kHouse + i, std::memory_order_release);
+            }
+        }
+        brTexts();
+        brNew_.store(true, std::memory_order_release);
+    }
+
     void workerLoop()
     {
 #if defined(__linux__)
@@ -558,6 +660,25 @@ public:
         o.pressDest = 0; o.pressDepth = 100.0f;
         o.slideDest = 1; o.slideDepth = 40.0f;
         enableMpe(o);
+        // after the MPE settings, so that no parameter of 0.2.0 moves
+        for (int k = 0; k < gcb::kKeys; ++k)
+        {
+            static const char* const id[] = {"br_r1", "br_r2", "br_r3", "br_r4", "br_r5", "br_r6", "br_r7", "br_r8", "br_up", "br_prev", "br_next"};
+            static const char* const name[] = {"File Row 1", "File Row 2", "File Row 3", "File Row 4", "File Row 5", "File Row 6", "File Row 7",
+                                               "File Row 8", "Files Up", "Files Prev", "Files Next"};
+            mpc::Param p = mpc::choiceParam(id[k], name[k], {"Off", "On"}, 0);
+            p.automatable = false;
+            brKey_[k] = addParam(p);
+        }
+        for (int r = 0; r <= gcb::kRows; ++r)          // the rows' names, then where we are
+        {
+            const std::string id = r < gcb::kRows ? "br_n" + std::to_string(r + 1) : "br_path";
+            const std::string name = r < gcb::kRows ? "File Name " + std::to_string(r + 1) : "Files Path";
+            mpc::Param p = mpc::floatParam(id.c_str(), name.c_str(), 0.0f, 1.0f, 0.0f);
+            p.automatable = false;
+            brLabel_[r] = addParam(p);
+        }
+        brTexts();
 #if defined(OPERATORZ_PROBE)
         bankTick();
 #endif
@@ -608,6 +729,10 @@ public:
     {
         out.assign(4 + 2 * 20, 0);
         std::memcpy(out.data(), "OZ01", 4);
+        {
+            std::lock_guard<std::mutex> lk(txt_);      // the voice file in use: its bank part, then its path
+            if (!keepPath_.empty()) { out.push_back((uint8_t)keepPart_); out.insert(out.end(), keepPath_.begin(), keepPath_.end()); }
+        }
         for (int c = 0; c < 2; ++c)
         {
             const std::string s = chName_[c].get();
@@ -619,6 +744,12 @@ public:
     void loadExtraState(const uint8_t* d, size_t size) override
     {
         if (size < 44 || std::memcmp(d, "OZ01", 4) != 0) return;
+        if (size > 45 && size <= 1100)
+        {
+            std::lock_guard<std::mutex> lk(txt_);
+            restorePart_ = d[44];
+            restorePath_.assign((const char*)d + 45, size - 45);
+        }
         for (int c = 0; c < 2; ++c)
         {
             char s[17] = {0};
@@ -631,6 +762,7 @@ public:
 
     bool formatValue(int i, float v, std::string& out) override
     {
+        if (brFormat(i, out)) return true;
         char b[40];
         const int n = whole(v);
         auto say = [&](const char* f, double x) { std::snprintf(b, sizeof b, f, x); out = b; return true; };

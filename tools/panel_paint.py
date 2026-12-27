@@ -87,8 +87,9 @@ def key_faces(im, page, lit):
     d = ImageDraw.Draw(im)
     for pid, val, many, (x0, y0, x1, y1), label, colour in G.keys(page):
         voice = pid == "voice"
-        rest = G.BLUE if voice else G.GREEN if pid == "ech" or pid.startswith("k") else G.BROWN
-        face = (G.BLUE_LIT if voice else colour) if lit else rest
+        row = pid.startswith("br_r")
+        rest = G.BLUE if voice or row else G.GREEN if pid == "ech" or pid.startswith(("k", "br_")) else G.BROWN
+        face = (G.BLUE_LIT if voice or row else colour) if lit else rest
         d.rectangle([(x0 - 6) * S, (y0 - 6) * S, (x1 + 6) * S, (y1 + 6) * S], fill=face)
         d.rounded_rectangle([(x0 + 3) * S, (y0 + 3) * S, (x1 - 3) * S, (y1 - 3) * S], radius=4 * S,
                             outline=tuple(min(255, c + 56) for c in face), width=int(1.3 * S))

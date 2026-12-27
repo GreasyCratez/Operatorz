@@ -13,7 +13,7 @@ The list, in order:
 import json
 import pathlib
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 UID = "Oprz"
 DESCRIPTION = (
     "Two complete six-operator FM synthesizers under one keyboard, played alone, layered or split, in the manner of the 1983 flagship: 32 "
@@ -181,6 +181,7 @@ ID = {p[0]: i for i, p in enumerate(params)}
 pages = {
     "OPERATORZ": [("CHANNELS", "mode balance detune link"), ("PERFORM", "bright matk mdec mrel"), ("OUTPUT", "conv notes fxmix volume")],
     "VOICES": [("MEMORY", "bank voice ech mode")],
+    "FILES": [("BANK", "bank voice ech mode")],          # the file browser
     "ALGORITHM": [("VOICE", "e_alg e_fb e_trans ech"), ("LEVEL 1 TO 3", "x1_lev x2_lev x3_lev"), ("LEVEL 4 TO 6", "x4_lev x5_lev x6_lev")],
     "MIX": [("OP 1 + 2", "x1_coarse x1_lev x2_coarse x2_lev"), ("OP 3 + 4", "x3_coarse x3_lev x4_coarse x4_lev"),
             ("OP 5 + 6", "x5_coarse x5_lev x6_coarse x6_lev"), ("VOICE", "e_alg e_fb e_trans ech")],
@@ -198,7 +199,7 @@ pages = {
     "SETUP": [("KEYBOARD", "split kshift tune e_src"), ("ENGINE", "linkto quality conv notes"), ("SETTINGS", "amount opto ech eop")],
 }
 pages = {k: [(t, [ID[i] for i in ids.split()]) for t, ids in v] for k, v in pages.items()}
-TABS = [("OPERATORZ", 0, 0), ("VOICES", 0, 1), ("ALGORITHM", 1, 0), ("OPERATOR", 1, 1), ("ENVELOPE", 1, 2), ("MIX", 1, 3), ("LFO", 2, 0), ("FILTER", 2, 1),
+TABS = [("OPERATORZ", 0, 0), ("VOICES", 0, 1), ("FILES", 0, 2), ("ALGORITHM", 1, 0), ("OPERATOR", 1, 1), ("ENVELOPE", 1, 2), ("MIX", 1, 3), ("LFO", 2, 0), ("FILTER", 2, 1),
         ("TOUCH", 3, 0), ("CONTROL", 3, 1), ("FX", 4, 0), ("SETUP", 5, 0)]
 TOUCHED = [ID["x%d_on" % (n + 1)] for n in range(6)] + [ID[k] for k, _ in KEYS]         # touch keys, on no column
 HIDDEN = {ID["o_touch"]}          # the TOUCH page shows all six side by side

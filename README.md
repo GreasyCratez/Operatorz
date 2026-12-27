@@ -1,4 +1,4 @@
-# GreasyCratez Operatorz 0.2.0
+# GreasyCratez Operatorz 0.2.1
 
 ![Operatorz](docs/screenshots/operatorz.png)
 
@@ -37,7 +37,12 @@ keyboard, with a display for every setting. Operatorz has that whole control set
 
 Operatorz reads the **32-voice .syx banks** that six-operator FM synths of the 1980s send, thousands of which are in circulation.
 
-1. On an MPC drive (a USB stick, an SD card, the SSD), make a folder named **`Operatorz Voices`** at the top and put your `.syx` files in it. Folders
+**Any folder:** open page **FILES** (F1). Tap a drive, then folders, then a `.syx` or `.sysex` file: its first voice loads into the channel you picked.
+**UP** goes back one folder, **PAGE** shows the next eight names. The song remembers the file.
+
+**Or a fixed folder**, to have your banks on the Voice Bank knob from the start:
+
+1. On an MPC drive (a USB stick, an SD card, the SSD), make a folder named **`Operatorz Voices`** at the top and put your `.syx` or `.sysex` files in it. Folders
    inside it are fine.
 2. Turn **Voice Bank** on page VOICES past House II. The bank's 32 voices appear as 32 keys: tap one and it loads into the channel you picked
    with **A | B**.
@@ -48,7 +53,7 @@ files you find.
 
 ## Status (honest)
 
-- **0.2.0 was tested on an MPC Key 61** (MPC OS 3.11.0.12), 2026-12-25. Not tried on a 64-bit MPC. The measurements below were made on a PC.
+- **0.2.1 was tested on an MPC Key 61** (MPC OS 3.11.0.12), 2026-12-26. Not tried on a 64-bit MPC. The measurements below were made on a PC.
 - PC measurements (`python tools/probe.py`): pitch within 0.1 cent; all 32 algorithms match a separate high-precision calculation; no clicks
   when voices, programs or algorithms change; damaged voice files are refused; hundreds of random settings without a bad sample or a hanging note.
 - **Processor:** 32 voices (192 operators) took about 3.1 % of one PC core in Classic and 4.8 % in Fine 2x. There is no MPC figure yet. If a 32-bit
@@ -63,7 +68,7 @@ Every page is laid out in columns of four, top to bottom, like the MPC's Q-Links
 
 | Key | Pages |
 |---|---|
-| F1 | **OPERATORZ** (both channels at a glance), **VOICES** (32 names to tap) |
+| F1 | **OPERATORZ** (both channels at a glance), **VOICES** (32 names to tap), **FILES** (file browser) |
 | F2 | **ALGORITHM**, **OPERATOR**, **ENVELOPE**, **MIX** (all six operators side by side) |
 | F3 | **LFO** (and pitch envelope), **FILTER** (and stack) |
 | F4 | **TOUCH**, **CONTROL** (wheel, foot, breath, bend, portamento), **MPE** |
@@ -101,6 +106,8 @@ Needs the MPC Plugin SDK two folders up (or `MPC_SDK`), Python with Pillow and N
 
 ## Changes
 
+- **0.2.1** (2026-12-25): a FILES page opens voice banks from any folder on any drive.
+- **0.2.1** (2026-12-25): voice banks named `.sysex` are found too, not only `.syx`.
 - **0.2.0** (2026-12-25): first public release.
 
 ## Contact

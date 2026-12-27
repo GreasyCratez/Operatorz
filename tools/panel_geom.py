@@ -108,10 +108,12 @@ BARS = {
 }
 
 # ---- keys ----------------------------------------------------------------------------------------------------------------------------
-CHANNEL_PAGES = ("VOICES", "ALGORITHM", "MIX", "OPERATOR", "ENVELOPE", "LFO", "FILTER", "CONTROL", "TOUCH", "SETUP")
+CHANNEL_PAGES = ("VOICES", "FILES", "ALGORITHM", "MIX", "OPERATOR", "ENVELOPE", "LFO", "FILTER", "CONTROL", "TOUCH", "SETUP")
 OPERATOR_PAGES = ("OPERATOR", "ENVELOPE", "SETUP")
 HEAD_KEYS = 458                           # x of the header's first key
 GRID = (344, COL_TOP, 1236, COL_BOT)      # VOICES: 32 names
+PATH = (356, 100, 840, 148)               # FILES: where the browser is, then its three keys and eight rows
+FILE_KEYS = [("br_up", "UP"), ("br_prev", "< PAGE"), ("br_next", "PAGE >")]
 
 
 def keys(page):
@@ -129,12 +131,15 @@ def keys(page):
             c, r = divmod(n, 8)
             x, y = GRID[0] + 10 + 219 * c, GRID[1] + 34 + 65 * r
             out.append(("voice", n + 1, 33, (x, y, x + 214 if c < 3 else x + 214, y + 57), "", TEAL))
+    if page == "FILES":
+        out += [("br_r%d" % (n + 1), 1, 1, (356, 162 + 57 * n, 1224, 212 + 57 * n), "", TEAL) for n in range(8)]
+        out += [(pid, 1, 1, (856 + 124 * k, 100, 968 + 124 * k, 148), label, AMBER) for k, (pid, label) in enumerate(FILE_KEYS)]
     if page == "SETUP":
         out += [(pid, 1, 1, (960, 100 + 86 * k, 1220, 172 + 86 * k), label, AMBER) for k, (pid, label) in enumerate(panel.KEYS)]
     return out
 
 
-FRAMES = {"VOICES": [(GRID, "VOICES")], "SETUP": [((944, COL_TOP, 1236, COL_BOT), "TOOLS")]}
+FRAMES = {"FILES": [(GRID, "DRIVES AND FILES")], "VOICES": [(GRID, "VOICES")], "SETUP": [((944, COL_TOP, 1236, COL_BOT), "TOOLS")]}
 
 # ---- what is on each page --------------------------------------------------------------------------------------------------------------
 SUBTITLE = {"OPERATORZ": "two six-operator synthesizers under one keyboard", "FX": "after both channels: chorus, delay, reverb and tone"}
