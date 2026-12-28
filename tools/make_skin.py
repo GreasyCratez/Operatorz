@@ -35,10 +35,10 @@ ID = dict(panel.ID)
 BROWSER = {p["name"]: p for p in P}          # the file browser's keys and names come after the MPE settings
 P = P[:len(panel.params)] + [None] * (len(P) - len(panel.params))
 for pid, name in ([("br_r%d" % n, "File Row %d" % n) for n in range(1, 9)] + [("br_n%d" % n, "File Name %d" % n) for n in range(1, 9)]
-                  + [("br_up", "Files Up"), ("br_prev", "Files Prev"), ("br_next", "Files Next"), ("br_path", "Files Path")]):
+                  + [("br_up", "Files Up"), ("br_prev", "Files Prev"), ("br_next", "Files Next"), ("br_load", "Files Load"), ("br_path", "Files Path")]):
     ID[pid] = BROWSER[name]["index"]
     P[ID[pid]] = BROWSER[name]
-FILE_DEMO = ["> az01-internal-sd", "> Lexar", "> My FM Banks", "brass.syx", "strings.sysex"]     # previews only, made up
+FILE_DEMO = ["> az01-internal-sd", "> Lexar", "> My FM Banks", "* brass.syx", "strings.sysex"]     # previews only, made up
 CHASSIS = here / "chassis"
 VALUE = (255, 122, 92)           # text on the big displays: behind red glass
 LCDINK = G.LCDINK                 # a cell's value: dark on the green LCD
@@ -255,7 +255,7 @@ def page(name):
     if name == "FILES":
         x0, y0, x1, y1 = G.PATH
         live("file path", ID["br_path"], x0 + 6, y0, x1 - x0 - 6, y1 - y0, 28, "left", G.INK, show=False)
-        live_text(x0 + 6, y0, x1 - x0 - 6, y1 - y0, "DRIVES", 28, G.INK)
+        live_text(x0 + 6, y0, x1 - x0 - 6, y1 - y0, "Press LOAD: brass.syx", 28, G.INK)
     if name in G.BARS:
         bars(name)
     for n in range(len(G.keys(name))):

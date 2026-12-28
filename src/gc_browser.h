@@ -22,8 +22,8 @@ using namespace winfs;
 #endif
 constexpr int kRows = 8;
 // command bits, set by the audio thread from the keys: bits 0..7 a row, then these
-constexpr unsigned kUp = 1u << kRows, kPrev = kUp << 1, kNext = kUp << 2;
-constexpr int kKeys = kRows + 3;
+constexpr unsigned kUp = 1u << kRows, kPrev = kUp << 1, kNext = kUp << 2, kLoad = kUp << 3;
+constexpr int kKeys = kRows + 4, kLoadKey = kRows + 3;      // LOAD came later: the plugins add its parameter last
 
 inline std::string fit(const std::string& s, size_t most) { return s.size() <= most ? s : s.substr(0, most - 10) + ".." + s.substr(s.size() - 8); }
 
@@ -32,19 +32,22 @@ public:
     typedef bool (*Accept)(const std::string&);
     explicit Browser(Accept a) : accept_(a) { open(""); }
 
-    // one or more command bits; returns the path of a file that was tapped, "" otherwise
+    // one or more command bits; returns the path of a file to load, "" otherwise. A tap picks a file; LOAD, or a second tap, loads it.
     std::string run(unsigned cmd) {
         std::string picked;
         note_.clear();
         if (cmd & kUp) up();
         if (cmd & kPrev) turn(-1);
         if (cmd & kNext) turn(1);
+        if (cmd & kLoad) { if (chosen_.empty()) note_ = "Tap a file, then LOAD"; else picked = chosen_; }
         for (int r = 0; r < kRows; ++r) {
             if (!(cmd & (1u << r))) continue;
             const size_t k = (size_t)(page_ * kRows + r);
             if (k >= items_.size()) continue;
             const Item it = items_[k];
-            if (it.folder) open(it.path); else picked = it.path;
+            if (it.folder) open(it.path);
+            else if (it.path == chosen_) picked = it.path;
+            else { chosen_ = it.path; note_ = "Press LOAD: " + fit(it.name, 20); }
             break;                                              // the list may have changed: one row a round
         }
         return picked;
@@ -52,7 +55,7 @@ public:
     std::string row(int r) const {
         const size_t k = (size_t)(page_ * kRows + r);
         if (k >= items_.size()) return r == 0 && items_.empty() ? "(nothing to load here)" : "";
-        return items_[k].folder ? "> " + fit(items_[k].name, 32) : fit(items_[k].name, 34);
+        return items_[k].folder ? "> " + fit(items_[k].name, 32) : (items_[k].path == chosen_ ? "* " : "") + fit(items_[k].name, 32);
     }
     std::string where() const {
         if (!note_.empty()) return note_;
@@ -67,7 +70,7 @@ public:
         if (pages > 1) s += "  " + std::to_string(page_ + 1) + "/" + std::to_string(pages);
         return s;
     }
-    void say(const char* note) { note_ = note; }
+    void say(const std::string& note) { note_ = note; }
 
 private:
     struct Item { std::string name, path; bool folder; };
@@ -106,7 +109,7 @@ private:
         std::sort(v.begin(), v.end(), [](const Item& a, const Item& b) { return a.folder != b.folder ? a.folder : a.name < b.name; });
     }
     void open(const std::string& dir) {
-        dir_ = dir; page_ = 0; items_.clear();
+        dir_ = dir; page_ = 0; items_.clear(); chosen_.clear();
         if (dir_.empty()) { drives(); return; }
         DIR* d = opendir(dir_.c_str());
         if (!d) { note_ = "Cannot open that folder"; return; }
@@ -138,7 +141,7 @@ private:
     }
 
     Accept accept_;
-    std::string dir_, note_;
+    std::string dir_, note_, chosen_;                          // chosen_: the file LOAD loads
     std::vector<Item> items_;
     int page_ = 0;
 };

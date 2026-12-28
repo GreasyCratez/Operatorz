@@ -256,6 +256,15 @@ static bool houseHas(Rig& r, int voice)            // channel A holds exactly th
 }
 
 // 5 ---- the edit window, voices, tools
+// the file page's keys and row names come after Count: the MPC must still hear of their changes
+static void browserReports()
+{
+    Rig r; r.prog(0); r.run(0.05); r.p->testAwake(); r.run(1.0);
+    r.put(r.p->testBrowserKey(0), 1); r.run(0.1); r.p->testBank(); r.run(1.0);
+    check(r.get(r.p->testBrowserKey(0)) == 0, "a file row key springs back");
+    check(r.p->testPending() == 0, "and every change reaches the MPC (%.0f still waiting)", r.p->testPending());
+}
+
 static void editing()
 {
     Rig r; r.prog(0); r.run(0.05); r.p->testAwake();
@@ -389,7 +398,7 @@ static void cost()
     }
 }
 
-static const std::vector<std::function<void()>> kParts = {tuning, algorithms, envelopes, playing, editing, files, [] { bankCheck(0); }, [] { bankCheck(1); }, [] { bankCheck(2); }, [] { bankCheck(3); }, storm, clicks, cost};
+static const std::vector<std::function<void()>> kParts = {tuning, algorithms, envelopes, playing, editing, files, browserReports, [] { bankCheck(0); }, [] { bankCheck(1); }, [] { bankCheck(2); }, [] { bankCheck(3); }, storm, clicks, cost};
 
 static void put32(std::vector<uint8_t>& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8 * i))); }
 static void wav(const std::string& path, const Rig& r)

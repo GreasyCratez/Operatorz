@@ -67,7 +67,7 @@ class Operatorz : public mpc::Plugin
     int meterShown_[12];
 
     // reports
-    std::atomic<bool> dirty_[Count + 32];
+    std::atomic<bool> dirty_[Count + 64];            // every parameter, the MPE settings and the browser included
     std::atomic<int> nDirty_{0};
     int next_ = 0;
 
@@ -97,6 +97,7 @@ class Operatorz : public mpc::Plugin
     std::string keepPath_, restorePath_;              // under txt_
     int keepPart_ = 0, restorePart_ = 0;
     int haveBank_ = -1;
+    bool opening_ = false;                           // audio thread: the browser opened a file, its first voice is on the way
     std::string plugin_;
     std::vector<std::string> labels_;                 // under txt_
     mutable std::mutex txt_;
@@ -111,7 +112,7 @@ class Operatorz : public mpc::Plugin
         i.vendor = "GreasyCratez";
         i.isInstrument = true;
         i.uniqueId = MPC_FOURCC('O', 'p', 'r', 'z');
-        i.version = 2010;                            // 0.2.1 = X*10000 + Y*1000 + Z*10
+        i.version = 2040;                            // 0.2.4 = X*10000 + Y*1000 + Z*10
         i.numInputs = 0;
         i.numOutputs = 2;
         i.tailSamples = 441000;
@@ -127,10 +128,10 @@ class Operatorz : public mpc::Plugin
     void report()
     {
         if (quiet_ > 0 || nDirty_.load(std::memory_order_acquire) <= 0) return;
-        for (int sent = 0, i = 0; i < Count && sent < 48; ++i)
+        for (int all = numParams(), sent = 0, i = 0; i < all && sent < 48; ++i)
         {
             const int j = next_;
-            next_ = (next_ + 1) % Count;
+            next_ = (next_ + 1) % all;
             if (!dirty_[j].exchange(false, std::memory_order_acq_rel)) continue;
             nDirty_.fetch_sub(1, std::memory_order_acq_rel);
             notifyHostParameterChanged(j);
@@ -279,10 +280,11 @@ class Operatorz : public mpc::Plugin
             set(brKey_[k], 0.0f); mark(brKey_[k]);
         }
         const int picked = picked_.exchange(0, std::memory_order_acq_rel);
-        if (picked > 0)                              // a file tapped in the browser: its first voice goes to the picked channel
+        if (picked > 0)                              // a file loaded in the browser: its first voice goes to the picked channel
         {
             put(kbank, (float)picked); lastBank_ = picked;
             put(kvoice, 1.0f); lastVoice_ = 0;
+            opening_ = true;
         }
         const int back = restored_.exchange(0, std::memory_order_acq_rel);
         if (back > 0 && at(kbank) >= kHouse) { put(kbank, (float)back); lastBank_ = back; }
@@ -293,16 +295,23 @@ class Operatorz : public mpc::Plugin
         {
             if (bank == 0) look_.store(true);                                                    // back at House I: look for voice files again
             lastBank_ = bank;
+            opening_ = false;
             if (n == lastVoice_) showVoice();
         }
         if (n != at(kvoice)) return;
         if (n != lastVoice_)
         {
-            if (quiet_ > 0 || n <= 0) lastVoice_ = n;                                        // a project coming in, not a hand on the knob
+            if ((quiet_ > 0 && !opening_) || n <= 0) lastVoice_ = n;                                        // a project coming in, not a hand on the knob
             else if (bank_ != nullptr && bank_->index == bank)
             {
                 lastVoice_ = n;
                 if (n <= bank_->count) loadVoice(editCh_, bank_->v[n - 1], bank_->name[n - 1], bank * 64 + n);
+                if (opening_)                        // a file was opened to be heard: not into a channel that is switched off
+                {
+                    if (editCh_ == 0 && at(kmode) == 1) put(kmode, 0.0f);
+                    else if (editCh_ == 1 && at(kmode) == 0 && get(klink) <= 0.0f) put(kmode, 1.0f);
+                    opening_ = false;
+                }
             }
         }
     }
@@ -595,14 +604,18 @@ class Operatorz : public mpc::Plugin
         const std::string path = browser_.run(cmd);
         if (!path.empty())
         {
-            const int i = addFile(path, (int)readSyx(readFile(path)).size());
-            if (i < 0) browser_.say("No voices in that file");
+            const char* why = "";
+            const auto banks = readSyx(readFile(path), &why);
+            const int i = addFile(path, (int)banks.size());
+            if (i < 0) browser_.say(why);
             else
             {
                 nameBanks();
                 mark(kbank);
                 haveBank_ = -1;
                 picked_.store(kHouse + i, std::memory_order_release);
+                const int more = banks[0]->count - 1;      // the first voice plays; say where the others are (31 letters fit)
+                browser_.say(std::string("In ") + (at(kech) ? "B: " : "A: ") + banks[0]->name[0] + (more > 0 ? ", +" + std::to_string(more) + " on VOICES" : ""));
             }
         }
         brTexts();
@@ -627,6 +640,7 @@ class Operatorz : public mpc::Plugin
 public:
     static constexpr float kOut = 0.6f;
     static constexpr int kMaxBanks = 198;
+    static constexpr int kPerfs = (int)(sizeof kPerformances / sizeof kPerformances[0]);
 
     Operatorz() : mpc::Plugin(makeInfo())
     {
@@ -651,6 +665,12 @@ public:
             for (int k = 0; k < kEditN; ++k) v[(size_t)(kEdit + k)] = v[(size_t)realOf(k, 0, 0)];
             addProgram(f.name, v);
         }
+        {                                              // Init: both channels the plain starting voice, dry. Last, so none moves
+            std::vector<float> v = base;
+            v[kchorus] = 0.0f; v[krmix] = 0.0f;
+            for (int k = 0; k < kEditN; ++k) v[(size_t)(kEdit + k)] = v[(size_t)realOf(k, 0, 0)];
+            addProgram("Init", v);
+        }
         plugin_ = pluginFolder();
         labels_ = {kHouseName[0], kHouseName[1]};
         for (int n = 0; n < 32; ++n) list_[n].set(h[0]->name[n]);                                 // named from the first look at the page
@@ -661,7 +681,7 @@ public:
         o.slideDest = 1; o.slideDepth = 40.0f;
         enableMpe(o);
         // after the MPE settings, so that no parameter of 0.2.0 moves
-        for (int k = 0; k < gcb::kKeys; ++k)
+        for (int k = 0; k < gcb::kLoadKey; ++k)
         {
             static const char* const id[] = {"br_r1", "br_r2", "br_r3", "br_r4", "br_r5", "br_r6", "br_r7", "br_r8", "br_up", "br_prev", "br_next"};
             static const char* const name[] = {"File Row 1", "File Row 2", "File Row 3", "File Row 4", "File Row 5", "File Row 6", "File Row 7",
@@ -678,7 +698,13 @@ public:
             p.automatable = false;
             brLabel_[r] = addParam(p);
         }
+        {                                              // after the labels, so that no released parameter moves
+            mpc::Param p = mpc::choiceParam("br_load", "Files Load", {"Off", "On"}, 0);
+            p.automatable = false;
+            brKey_[gcb::kLoadKey] = addParam(p);
+        }
         brTexts();
+        static_assert(sizeof(dirty_) / sizeof(dirty_[0]) >= Count + 64, "room for the parameters added after Count");
 #if defined(OPERATORZ_PROBE)
         bankTick();
 #endif
@@ -700,6 +726,8 @@ public:
     // the probe runs without the worker: one of its rounds now, an end to the quiet after a load, another place to look for files
     void testBank() { bankTick(); }
     void testAwake() { quiet_ = 0; }
+    int testPending() const { return nDirty_.load(); }         // changes the MPC has not been told about yet
+    int testBrowserKey(int k) const { return brKey_[k]; }
     void testLook() { look_.store(true); }
     std::string testName(int c) const { return chName_[c].get(); }
     Engine& testEngine() { return engine_; }
@@ -707,6 +735,7 @@ public:
     // ----- a program or a project comes in (the host's thread) -----------------------------------------------------------------------
     void namesOf(int program)
     {
+        if (program >= kPerfs) { for (int c = 0; c < 2; ++c) { chName_[c].set("Init Voice"); from_[c].store(0); } return; }   // Init
         const Performance& f = kPerformances[program];
         const int v[2] = {f.a, f.b};
         for (int c = 0; c < 2; ++c) { chName_[c].set(kVoices[v[c]].name); from_[c].store((v[c] / 32) * 64 + v[c] % 32 + 1); }
@@ -715,7 +744,7 @@ public:
     void afterLoad(int program)                      // -1: a project
     {
         for (int j = kSound; j < Count; ++j) set(j, shown_[j - kSound]);
-        if (program >= 0 && program < (int)(sizeof kPerformances / sizeof kPerformances[0])) namesOf(program);
+        if (program >= 0 && program <= kPerfs) namesOf(program);
         else look_.store(true);
         for (int k = kkmut; k <= kkinit; ++k) set(k, 0.0f);
         lastBank_ = at(kbank); lastVoice_ = at(kvoice);

@@ -88,7 +88,7 @@ def key_faces(im, page, lit):
     for pid, val, many, (x0, y0, x1, y1), label, colour in G.keys(page):
         voice = pid == "voice"
         row = pid.startswith("br_r")
-        rest = G.BLUE if voice or row else G.GREEN if pid == "ech" or pid.startswith(("k", "br_")) else G.BROWN
+        rest = G.BLUE if voice or row else G.LOAD if pid == "br_load" else G.GREEN if pid == "ech" or pid.startswith(("k", "br_")) else G.BROWN
         face = (G.BLUE_LIT if voice or row else colour) if lit else rest
         d.rectangle([(x0 - 6) * S, (y0 - 6) * S, (x1 + 6) * S, (y1 + 6) * S], fill=face)
         d.rounded_rectangle([(x0 + 3) * S, (y0 + 3) * S, (x1 - 3) * S, (y1 - 3) * S], radius=4 * S,

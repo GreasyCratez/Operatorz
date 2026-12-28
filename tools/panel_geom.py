@@ -39,6 +39,7 @@ DARK = (62, 20, 16)               # a segment that is off
 LCD = (158, 184, 98)              # the green liquid-crystal read-outs
 LCDINK = (20, 34, 14)
 BLUE, BLUE_LIT = (48, 72, 122), (38, 106, 214)        # membrane buttons, at rest and lit
+LOAD = (146, 78, 20)                 # the FILES page's LOAD key at rest
 GREEN = (38, 98, 86)
 BROWN = (104, 74, 54)
 KEYWALL = (30, 27, 27)
@@ -112,8 +113,8 @@ CHANNEL_PAGES = ("VOICES", "FILES", "ALGORITHM", "MIX", "OPERATOR", "ENVELOPE", 
 OPERATOR_PAGES = ("OPERATOR", "ENVELOPE", "SETUP")
 HEAD_KEYS = 458                           # x of the header's first key
 GRID = (344, COL_TOP, 1236, COL_BOT)      # VOICES: 32 names
-PATH = (356, 100, 840, 148)               # FILES: where the browser is, then its three keys and eight rows
-FILE_KEYS = [("br_up", "UP"), ("br_prev", "< PAGE"), ("br_next", "PAGE >")]
+PATH = (356, 100, 840, 148)               # FILES: where the browser is, then its four keys and eight rows
+FILE_KEYS = [("br_up", "UP", 852, 936), ("br_prev", "<", 948, 1012), ("br_next", ">", 1024, 1088), ("br_load", "LOAD", 1100, 1224)]     # x from, to
 
 
 def keys(page):
@@ -133,7 +134,7 @@ def keys(page):
             out.append(("voice", n + 1, 33, (x, y, x + 214 if c < 3 else x + 214, y + 57), "", TEAL))
     if page == "FILES":
         out += [("br_r%d" % (n + 1), 1, 1, (356, 162 + 57 * n, 1224, 212 + 57 * n), "", TEAL) for n in range(8)]
-        out += [(pid, 1, 1, (856 + 124 * k, 100, 968 + 124 * k, 148), label, AMBER) for k, (pid, label) in enumerate(FILE_KEYS)]
+        out += [(pid, 1, 1, (xa, 100, xb, 148), label, AMBER) for pid, label, xa, xb in FILE_KEYS]
     if page == "SETUP":
         out += [(pid, 1, 1, (960, 100 + 86 * k, 1220, 172 + 86 * k), label, AMBER) for k, (pid, label) in enumerate(panel.KEYS)]
     return out

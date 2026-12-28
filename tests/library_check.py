@@ -63,6 +63,24 @@ class Rig:
                 time.sleep(wall / blocks)
         return top
 
+    def named(self):
+        n = self.e.contents.params
+        out = {}
+        for i in range(n):
+            b = C.create_string_buffer(256)
+            self.do(8, i, p=C.cast(b, VP))
+            out[b.value.decode()] = i
+        return out
+
+    def shown(self, i):
+        b = C.create_string_buffer(256)
+        self.do(7, i, p=C.cast(b, VP))
+        return b.value.decode()
+
+    def tap(self, i):
+        self.e.contents.setp(C.cast(self.e, VP), i, 1.0)
+        self.run(0.1, 0.15)
+
     def put(self, pid, value):
         q = panel.params[panel.ID[pid]]
         self.e.contents.setp(C.cast(self.e, VP), panel.ID[pid], (value - q[3]) / float(q[4] - q[3]))
@@ -111,6 +129,23 @@ def check(ok, what):
     print(("PASS  " if ok else "FAIL  ") + what)
 
 
+def browse(r, names, path):
+    """From the drives to a file, by tapping the names the page shows."""
+    parts = path.resolve().as_posix().split("/")
+    parts[0] = "Drive " + parts[0] if sys.platform == "win32" else parts[0]
+    for part in parts:
+        for _ in range(60):
+            rows = [r.shown(names["File Name %d" % (k + 1)]) for k in range(8)]
+            hit = [k for k, t in enumerate(rows) if t.lstrip("> ") == part]
+            if hit:
+                r.tap(names["File Row %d" % (hit[0] + 1)])
+                break
+            r.tap(names["Files Next"])
+        else:
+            return False
+    return True
+
+
 folder = plugin / "Content/Voices" if sys.platform == "win32" else drive / "Operatorz Voices"
 (folder / "Inner").mkdir(parents=True)
 (folder / "Inner/first.syx").write_bytes(bank(["ONE %d" % (n + 1) for n in range(32)]))
@@ -133,6 +168,50 @@ names = {r.text("t5")}
 r.put("bank", 2); r.run(0.3, 0.3)
 names.add(r.text("t5"))
 check(names == {"ONE 5", "TWO 5"}, "a file added later is found after going back to House I: %s" % sorted(names))
+if sys.platform == "win32":                                    # the page starts at the drives; elsewhere this folder is under none
+    away = drive / "away"
+    away.mkdir()
+    (away / "third.syx").write_bytes(bank(["THREE %d" % (n + 1) for n in range(32)]))
+    (away / "bad.syx").write_bytes(bytes(500))
+    whole = bank(["FOUR %d" % (n + 1) for n in range(32)])
+    odd = drive / "odd"
+    odd.mkdir()
+    (odd / "a_bare.syx").write_bytes(whole[6:-2])                 # no header
+    (odd / "b_short.syx").write_bytes(whole[:6 + 5 * 128 + 40])   # cut short
+    (odd / "c_fourop.syx").write_bytes(whole[:3] + b"\x04" + whole[4:])
+    q = Rig()
+    names = q.named()
+    q.run(2.5, 0.3)
+    q.tap(names["Files Load"])
+    check(q.shown(names["Files Path"]) == "Tap a file, then LOAD", "LOAD with no file picked says what to do")
+    check(browse(q, names, away / "third.syx"), "the browser reaches the file")
+    row = [q.shown(names["File Name %d" % k]) for k in (1, 2)]
+    check(q.text("na") != "THREE 1" and row == ["bad.syx", "* third.syx"] and q.shown(names["Files Path"]) == "Press LOAD: third.syx",
+          "a tap picks it and loads nothing: %s, %r" % (row, q.shown(names["Files Path"])))
+    q.tap(names["Files Load"]); q.run(0.3, 0.3)
+    check(q.text("na") == "THREE 1" and q.text("t32") == "THREE 32" and q.shown(names["Files Path"]) == "In A: THREE 1, +31 on VOICES",
+          "LOAD loads it: A = %r, %r" % (q.text("na"), q.shown(names["Files Path"])))
+    q.put("mode", 0); q.run(0.2); q.note(69, 100)
+    top = q.run(0.5)
+    check(0.02 < top < 1.0, "and it sounds (peak %.3f)" % top)
+    q.note(69, 0)
+    q.put("ech", 1); q.run(0.1)
+    q.tap(names["File Row 2"]); q.run(0.3, 0.3)
+    check(q.text("nb") == "THREE 1", "a second tap on the picked file loads too, into channel B")
+    q.tap(names["File Row 1"]); q.tap(names["Files Load"])
+    check("No six-operator" in q.shown(names["Files Path"]) and q.text("nb") == "THREE 1", "a file without voices is refused: %r" % q.shown(names["Files Path"]))
+    check(q.text("mode") == "Single B", "a file opened for a channel that was off switches it on: %r" % q.text("mode"))
+    q.close()
+    q = Rig()
+    q.run(2.5, 0.3)
+    check(browse(q, names, odd / "a_bare.syx"), "the browser reaches the odd files")
+    q.tap(names["Files Load"]); q.run(0.3, 0.3)
+    check(q.text("na") == "FOUR 1" and q.text("t32") == "FOUR 32", "a bank without its header loads")
+    q.tap(names["File Row 2"]); q.tap(names["Files Load"]); q.run(0.3, 0.3)
+    check(q.shown(names["Files Path"]) == "In A: FOUR 1, +4 on VOICES" and q.text("t5") == "FOUR 5" and q.text("t6") != "FOUR 6", "a bank cut short gives its whole voices: %r" % q.shown(names["Files Path"]))
+    q.tap(names["File Row 3"]); q.tap(names["Files Load"])
+    check(q.shown(names["Files Path"]) == "4-operator voices, not 6", "a four-operator bank is named: %r" % q.shown(names["Files Path"]))
+    q.close()
 p = VP()
 size = r.do(23, p=C.cast(C.pointer(p), VP))
 state = C.string_at(p, size)

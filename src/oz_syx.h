@@ -8,6 +8,7 @@
 // "Operatorz Voices" on every drive and in the plugin's own Content/Voices. No voice of another maker is shipped.
 // File access uses only fopen/fread/opendir/readdir (no stat: its arm32 ABI broke an earlier plugin).
 #pragma once
+#include "gc_voicefile.h"
 #include "oz_params.h"
 
 #include <algorithm>
@@ -56,51 +57,16 @@ inline void readVoice(const uint8_t* b, float* v, char* name) {
     name[n] = 0;
     if (n == 0) std::strcpy(name, "(no name)");
 }
-inline void unpackVoice(const uint8_t* p, uint8_t* b) {        // 128 packed bytes -> 155
-    for (int k = 0; k < 6; k++) {
-        const uint8_t* q = p + 17 * k;
-        uint8_t* o = b + 21 * k;
-        for (int i = 0; i < 11; i++) o[i] = q[i] & 127;
-        o[11] = q[11] & 3; o[12] = (q[11] >> 2) & 3;
-        o[13] = q[12] & 7; o[20] = (q[12] >> 3) & 15;
-        o[14] = q[13] & 3; o[15] = (q[13] >> 2) & 7;
-        o[16] = q[14] & 127;
-        o[17] = q[15] & 1; o[18] = (q[15] >> 1) & 31;
-        o[19] = q[16] & 127;
-    }
-    const uint8_t* q = p + 102;
-    uint8_t* o = b + 126;
-    for (int i = 0; i < 8; i++) o[i] = q[i] & 127;
-    o[8] = q[8] & 31; o[9] = q[9] & 7; o[10] = (q[9] >> 3) & 1;
-    for (int i = 0; i < 4; i++) o[11 + i] = q[10 + i] & 127;
-    o[15] = q[14] & 1; o[16] = (q[14] >> 1) & 7; o[17] = (q[14] >> 4) & 7;
-    for (int i = 0; i < 11; i++) o[18 + i] = q[15 + i] & 127;
-}
-
-// Every bank in a file: 32-voice dumps, single voices (gathered, up to 32), or 4096 bare bytes. The checksum is not a reason to
-// refuse a file: old collections are full of wrong ones; every value is kept inside its range instead.
-inline std::vector<std::unique_ptr<VoiceBank>> readSyx(const std::vector<uint8_t>& f) {
+// Every bank in a file (gc_voicefile.h finds them); why: what to tell the player when there is none.
+inline std::vector<std::unique_ptr<VoiceBank>> readSyx(const std::vector<uint8_t>& f, const char** why = nullptr) {
     std::vector<std::unique_ptr<VoiceBank>> out;
-    std::unique_ptr<VoiceBank> loose;
-    uint8_t b[155];
-    auto bulk = [&](const uint8_t* p) {
+    const gcdx::File d = gcdx::read(f, 64);
+    if (why) *why = d.why;
+    for (const auto& bank : d.banks) {
         std::unique_ptr<VoiceBank> k(new VoiceBank());
-        for (int i = 0; i < 32; i++) { unpackVoice(p + 128 * i, b); readVoice(b, k->v[i], k->name[i]); }
-        k->count = 32;
+        for (const gcdx::Voice& v : bank) { readVoice(v.data(), k->v[k->count], k->name[k->count]); k->count++; }
         out.push_back(std::move(k));
-    };
-    for (size_t i = 0; i + 6 < f.size() && out.size() < 64;) {
-        if (f[i] != 0xF0 || f[i + 1] != 0x43 || (f[i + 2] & 0x70) != 0) { i++; continue; }
-        const int kind = f[i + 3];
-        if (kind == 9 && i + 6 + 4096 <= f.size()) { bulk(&f[i + 6]); i += 6 + 4096; }
-        else if (kind == 0 && i + 6 + 155 <= f.size()) {
-            if (!loose) loose.reset(new VoiceBank());
-            if (loose->count < 32) { readVoice(&f[i + 6], loose->v[loose->count], loose->name[loose->count]); loose->count++; }
-            i += 6 + 155;
-        } else i++;
     }
-    if (loose) out.push_back(std::move(loose));
-    if (out.empty() && f.size() == 4096 && std::all_of(f.begin(), f.end(), [](uint8_t c) { return c < 128; })) bulk(f.data());
     return out;
 }
 

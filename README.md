@@ -1,4 +1,4 @@
-# GreasyCratez Operatorz 0.2.1
+# GreasyCratez Operatorz 0.2.4
 
 ![Operatorz](docs/screenshots/operatorz.png)
 
@@ -35,10 +35,12 @@ keyboard, with a display for every setting. Operatorz has that whole control set
 
 ## Your old voice files
 
-Operatorz reads the **32-voice .syx banks** that six-operator FM synths of the 1980s send, thousands of which are in circulation.
+Operatorz reads **.syx voice files**: the 32-voice banks that six-operator FM synths of the 1980s send, thousands of which are in circulation.
+Banks without a header, banks cut short and single voices load too. Four-operator banks do not, and the page says so.
 
-**Any folder:** open page **FILES** (F1). Tap a drive, then folders, then a `.syx` or `.sysex` file: its first voice loads into the channel you picked.
-**UP** goes back one folder, **PAGE** shows the next eight names. The song remembers the file.
+**Any folder:** open page **FILES** (F1). Tap a drive, then folders, then a `.syx` or `.sysex` file, and press **LOAD** (or tap the file again).
+Its first voice loads into the channel you picked with **A | B**; the other voices are on page VOICES.
+**UP** goes back one folder, **<** and **>** show the other names. The song remembers the file.
 
 **Or a fixed folder**, to have your banks on the Voice Bank knob from the start:
 
@@ -53,7 +55,7 @@ files you find.
 
 ## Status (honest)
 
-- **0.2.1 was tested on an MPC Key 61** (MPC OS 3.11.0.12), 2026-12-26. Not tried on a 64-bit MPC. The measurements below were made on a PC.
+- **0.2.4 was tested on an MPC Key 61** (MPC OS 3.11.0.12), 2026-12-28. Not tried on a 64-bit MPC. The measurements below were made on a PC.
 - PC measurements (`python tools/probe.py`): pitch within 0.1 cent; all 32 algorithms match a separate high-precision calculation; no clicks
   when voices, programs or algorithms change; damaged voice files are refused; hundreds of random settings without a bad sample or a hanging note.
 - **Processor:** 32 voices (192 operators) took about 3.1 % of one PC core in Classic and 4.8 % in Fine 2x. There is no MPC figure yet. If a 32-bit
@@ -79,7 +81,9 @@ The voice pages edit one channel and one operator at a time. The lamps in the he
 
 **Start here:** pick the program *Twin Tines*, hold a chord and turn **Bright**. Then go to ALGORITHM and switch operators off one by one.
 
-## Programs (64)
+## Programs (65)
+
+The last one, **Init**, is both channels on the plain starting voice with chorus and reverb off.
 
 Twin Tines, Both Pianos, Suitcase Reed, Quills And Silk, Brass In Two, Bowed Quartet, Vowel Choir, Air And Reed, Sunday Bars, Bell Tower, Rosewood
 Room, Solid And Slap, Split Trio, Split Quartet, Split Brass, Split Night, Twelve Deep, Twelve Tines, Twelve Metal, Linked Bass, Linked Voices,
@@ -106,6 +110,10 @@ Needs the MPC Plugin SDK two folders up (or `MPC_SDK`), Python with Pillow and N
 
 ## Changes
 
+- **0.2.4** (2026-12-28): a new program, **Init** (number 65), gives a plain starting voice. The file browser opens folders correctly.
+- **0.2.3** (2026-12-28): more voice files load: banks without a header, banks cut short, single voices saved from MIDI files. A voice opened for a
+  channel that is switched off can now be heard. The page says how many more voices the file has, and why a file cannot load.
+- **0.2.2** (2026-12-27): a LOAD key on page FILES. The page says which file is picked and what was loaded.
 - **0.2.1** (2026-12-25): a FILES page opens voice banks from any folder on any drive.
 - **0.2.1** (2026-12-25): voice banks named `.sysex` are found too, not only `.syx`.
 - **0.2.0** (2026-12-25): first public release.
