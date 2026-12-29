@@ -35,6 +35,7 @@ struct Rig
     }
     void put(int i, float v) { p->set(i, v); }
     float get(int i) const { return p->get(i); }
+    int getMode() const { return (int)get(kmode); }
     void send(MidiEvent e) { e.sampleOffset = 0; q.push_back(e); }
     void on(int n, int v = 100, int ch = 0) { send(MidiEvent::noteOn(ch, n, v)); }
     void off(int n, int ch = 0) { send(MidiEvent::noteOff(ch, n)); }
@@ -294,7 +295,7 @@ static void editing()
 }
 
 // 6 ---- voice files
-static void files()
+static std::vector<uint8_t> testDump()
 {
     std::vector<uint8_t> f(4104, 0);
     const uint8_t head[6] = {0xF0, 0x43, 0, 9, 0x20, 0}; std::memcpy(&f[0], head, 6);
@@ -312,6 +313,12 @@ static void files()
         { char t[24]; std::snprintf(t, sizeof t, "Test %02d   ", v + 1); std::memcpy(q + 16, t, 11); }
     }
     f[4103] = 0xF7;
+    return f;
+}
+static void files()
+{
+    std::vector<uint8_t> f = testDump();
+    const uint8_t head[6] = {0xF0, 0x43, 0, 9, 0x20, 0};
     auto b = readSyx(f);
     check(b.size() == 1 && b[0]->count == 32, "a 32-voice dump is one bank");
     const float* v = b[0]->v[4];
@@ -327,6 +334,72 @@ static void files()
     for (auto& k : j) for (int n = 0; n < k->count; ++n) for (int q = 0; q < kPerCh; ++q) { const mpc::Param d = descriptor(kCh0 + q); in = in && k->v[n][q] >= d.min && k->v[n][q] <= d.max; }
     check(j.size() == 1 && in, "a damaged dump stays inside every range");
     check(readSyx({}).empty() && readSyx({0xF0, 0x43}).empty(), "empty and cut files are nothing");
+}
+
+// two voice files at once: each channel keeps its own file, bank, voice and sound
+static void twoFiles()
+{
+    auto write = [](const char* path, char tag, int banks) {
+        std::vector<uint8_t> f = testDump(), all;
+        for (int v = 0; v < 32; ++v) { f[(size_t)(6 + 128 * v + 118)] = (uint8_t)tag; f[(size_t)(6 + 128 * v + 110)] = (uint8_t)(tag == 'X' ? 3 : 20); }
+        for (int k = 0; k < banks; ++k) all.insert(all.end(), f.begin(), f.end());
+        if (std::FILE* o = std::fopen(path, "wb")) { std::fwrite(all.data(), 1, all.size(), o); std::fclose(o); }
+    };
+    const std::string X = "build/probe_x.syx", Y = "build/probe_y.syx", Z = "build/probe_z.syx", W = "build/probe_w.syx";
+    write(X.c_str(), 'X', 1); write(Y.c_str(), 'Y', 2); write(Z.c_str(), 'Z', 100); write(W.c_str(), 'W', 97);
+    auto settle = [](Rig& r) { for (int k = 0; k < 4; ++k) { r.p->testBank(); r.run(0.02); } };
+    auto label = [](Rig& r) { std::string t; r.p->formatValue(kbank, r.get(kbank), t); return t; };
+    auto name = [](Rig& r, int c) { return r.p->testName(c); };
+    auto pickCh = [&](Rig& r, int c) { r.put(kech, (float)c); r.run(0.02); settle(r); };
+    for (int first = 0; first < 2; ++first)                 // A then B, and B then A, from either single mode
+    {
+        Rig r; r.blank(); r.put(kmode, (float)first); settle(r);
+        pickCh(r, first); r.p->testOpen(X); settle(r);
+        check(name(r, first) == "Xest 01" && r.getMode() == first, "the first file plays alone");
+        pickCh(r, 1 - first); r.p->testOpen(Y); settle(r);
+        check(name(r, 1 - first) == "Yest 01" && name(r, first) == "Xest 01", "a second file on the other channel leaves the first");
+        check(r.get(chan(first, c_alg)) == 4 && r.get(chan(1 - first, c_alg)) == 21, "each with its own settings");
+        r.on(60); r.run(0.05); check(r.sounding(0) > 0 && r.sounding(1) > 0, "and both sound (key mode %.0f)", r.getMode());
+    }
+    Rig r; r.blank(); settle(r);
+    r.p->testOpen(X); settle(r); r.put(kvoice, 7); r.run(0.02);
+    pickCh(r, 1); r.p->testOpen(Y); settle(r); r.put(kbank, r.get(kbank) + 1); r.run(0.02); settle(r); r.put(kvoice, 9); r.run(0.02);
+    check(name(r, 0) == "Xest 07" && name(r, 1) == "Yest 09", "voice 7 of one file, voice 9 of the other");
+    pickCh(r, 0); check(label(r) == "probe_x" && r.get(kvoice) == 7, ("A shows its own file and voice: " + label(r)).c_str());
+    r.put(kvoice, 8); r.run(0.02); check(name(r, 0) == "Xest 08" && name(r, 1) == "Yest 09", "the next voice on A comes from A's file");
+    pickCh(r, 1); check(label(r) == "probe_y 2" && r.get(kvoice) == 9, ("B shows its own: " + label(r)).c_str());
+    r.put(kkswap, 1); r.run(0.02); settle(r); check(name(r, 1) == "Xest 08" && label(r) == "probe_x" && r.get(kvoice) == 8, "Swap takes the files along");
+    r.put(kkback, 1); r.run(0.02); settle(r); check(name(r, 1) == "Yest 09" && label(r) == "probe_y 2" && r.get(kvoice) == 9, "Go Back too");
+
+    auto carry = [&](Rig& from, Rig& to) {                  // what the MPC does with a song
+        std::vector<uint8_t> x; from.p->saveExtraState(x);
+        to.p->beforeLoad(); for (int j = 0; j < Count; ++j) to.p->set(j, from.get(j));
+        to.p->loadExtraState(x.data(), x.size()); to.p->afterLoad(-1);
+    };
+    auto both = [&](Rig& q, const char* what) {
+        pickCh(q, 0); const bool a = label(q) == "probe_x" && q.get(kvoice) == 8 && name(q, 0) == "Xest 08";
+        pickCh(q, 1); const bool b = label(q) == "probe_y 2" && q.get(kvoice) == 9 && name(q, 1) == "Yest 09";
+        check(a && b, what);
+    };
+    Rig s; carry(r, s); s.run(0.02); settle(s); both(s, "a saved song brings both files back");
+    Rig s1, s2; carry(r, s1); carry(s1, s2); s2.run(0.02); settle(s2); both(s2, "also when it is saved again at once");
+    s2.p->testOpen(Y); settle(s2); pickCh(s2, 0); check(label(s2) == "probe_x" && name(s2, 0) == "Xest 08", "and B can load again without touching A");
+
+    // a full list: 197 banks opened, then one file for each channel
+    Rig f; f.blank(); settle(f); f.p->testOpen(Z); settle(f); f.p->testOpen(W); settle(f); f.p->testOpen(X); settle(f); pickCh(f, 1); f.p->testOpen(Y); settle(f);
+    pickCh(f, 0); check(label(f) == "probe_x" && f.get(kvoice) == 1, ("a full list keeps A's file: " + label(f)).c_str());
+    pickCh(f, 1); check(label(f) == "probe_y 1" && f.get(kvoice) == 1, ("and B's: " + label(f)).c_str());
+    f.p->testLook(); settle(f); pickCh(f, 0); check(label(f) == "probe_x", ("also after looking for files again: " + label(f)).c_str());
+
+    // a song from 0.2.4: one file, no second part
+    std::vector<uint8_t> x; r.p->saveExtraState(x); x.resize(44); x.push_back(1); x.insert(x.end(), Y.begin(), Y.end());
+    Rig o; o.p->beforeLoad(); for (int j = 0; j < Count; ++j) o.p->set(j, r.get(j)); o.p->loadExtraState(x.data(), x.size()); o.p->afterLoad(-1); o.run(0.02); settle(o);
+    check(label(o) == "probe_y 2" && name(o, 0) == "Xest 08" && name(o, 1) == "Yest 09", ("a song from 0.2.4 still finds its file: " + label(o)).c_str());
+    // a file that is gone: the sounds stay, and the song still names it
+    std::remove(X.c_str());
+    Rig g; carry(r, g); g.run(0.02); settle(g); check(name(g, 0) == "Xest 08", "a missing file leaves the sound");
+    write(X.c_str(), 'X', 1); Rig g2; carry(g, g2); g2.run(0.02); settle(g2); both(g2, "and is found again once it is back");
+    for (auto& q : {X, Y, Z, W}) std::remove(q.c_str());
 }
 
 // 7 ---- every performance
@@ -398,7 +471,7 @@ static void cost()
     }
 }
 
-static const std::vector<std::function<void()>> kParts = {tuning, algorithms, envelopes, playing, editing, files, browserReports, [] { bankCheck(0); }, [] { bankCheck(1); }, [] { bankCheck(2); }, [] { bankCheck(3); }, storm, clicks, cost};
+static const std::vector<std::function<void()>> kParts = {tuning, algorithms, envelopes, playing, editing, files, twoFiles, browserReports, [] { bankCheck(0); }, [] { bankCheck(1); }, [] { bankCheck(2); }, [] { bankCheck(3); }, storm, clicks, cost};
 
 static void put32(std::vector<uint8_t>& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8 * i))); }
 static void wav(const std::string& path, const Rig& r)

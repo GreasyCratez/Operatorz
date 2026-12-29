@@ -200,7 +200,7 @@ if sys.platform == "win32":                                    # the page starts
     check(q.text("nb") == "THREE 1", "a second tap on the picked file loads too, into channel B")
     q.tap(names["File Row 1"]); q.tap(names["Files Load"])
     check("No six-operator" in q.shown(names["Files Path"]) and q.text("nb") == "THREE 1", "a file without voices is refused: %r" % q.shown(names["Files Path"]))
-    check(q.text("mode") == "Single B", "a file opened for a channel that was off switches it on: %r" % q.text("mode"))
+    check(q.text("mode") == "Dual" and q.text("na") == "THREE 1", "a file opened for a channel that was off joins the other one: %r, A plays %r" % (q.text("mode"), q.text("na")))
     q.close()
     q = Rig()
     q.run(2.5, 0.3)

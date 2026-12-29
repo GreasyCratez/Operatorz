@@ -92,10 +92,15 @@ class Operatorz : public mpc::Plugin
     std::string brText_[gcb::kRows + 1];               // under txt_
     std::atomic<unsigned> brCmd_{0};
     std::atomic<bool> brNew_{false};
-    std::atomic<int> picked_{0}, restored_{0};
+    std::atomic<int> picked_{0}, moved_[2];           // worker to audio: a file was opened; a channel's bank is at another place in the list now
     std::vector<std::string> extra_;                  // the worker's: files opened in the browser
-    std::string keepPath_, restorePath_;              // under txt_
-    int keepPart_ = 0, restorePart_ = 0;
+    // Each channel has its own place on the Voice Bank knob, which shows the picked channel's. A place in the list can change
+    // (files come and go), so the file itself is remembered too: kept_, under txt_, saved with the song.
+    struct Kept { std::string path; int part = 0; bool find = false; };      // find: a song brought it, look where it is
+    Kept kept_[2], loaded_[2];                        // loaded_: from a song, the picked channel's first (the host's thread)
+    int loadedBank_ = -1;                             // the other channel's place, -1: the song is from 0.2.4 or before
+    std::atomic<int> chBank_[2];
+    int keptBank_[2] = {-1, -1};                      // the worker's: the place kept_ was read from
     int haveBank_ = -1;
     bool opening_ = false;                           // audio thread: the browser opened a file, its first voice is on the way
     std::string plugin_;
@@ -112,7 +117,7 @@ class Operatorz : public mpc::Plugin
         i.vendor = "GreasyCratez";
         i.isInstrument = true;
         i.uniqueId = MPC_FOURCC('O', 'p', 'r', 'z');
-        i.version = 2040;                            // 0.2.4 = X*10000 + Y*1000 + Z*10
+        i.version = 2050;                            // 0.2.5 = X*10000 + Y*1000 + Z*10
         i.numInputs = 0;
         i.numOutputs = 2;
         i.tailSamples = 441000;
@@ -159,7 +164,13 @@ class Operatorz : public mpc::Plugin
     }
     void syncEdit()
     {
-        if (at(kech) != editCh_ || at(keop) != editOp_) { const bool ch = at(kech) != editCh_; seedEdit(); if (ch) showVoice(); return; }
+        if (at(kech) != editCh_ || at(keop) != editOp_)
+        {
+            const bool ch = at(kech) != editCh_;
+            seedEdit();
+            if (ch) { opening_ = false; if (at(kbank) == lastBank_) showBank(); showVoice(); }
+            return;
+        }
         for (int k = 0; k < kEditN; ++k)
         {
             const int r = realOf(k, editCh_, editOp_);
@@ -167,6 +178,12 @@ class Operatorz : public mpc::Plugin
             if (e != lastE_[k]) { put(r, e); lastE_[k] = lastR_[k] = e; tell(k); }
             else if (v != lastR_[k]) { put(kEdit + k, v); lastE_[k] = lastR_[k] = v; tell(k); }
         }
+    }
+    void showBank() { lastBank_ = chBank_[editCh_].load(); put(kbank, (float)lastBank_); }     // the picked channel's own place
+    void followVoices()                              // voices changed channel or came back: their banks go with them
+    {
+        for (int c = 0; c < 2; ++c) if (const int f = from_[c].load()) chBank_[c].store(f >> 6);
+        showBank(); showVoice();
     }
     void showVoice()                                 // the Voice knob shows what the picked channel plays, if it is on this bank
     {
@@ -231,7 +248,7 @@ class Operatorz : public mpc::Plugin
                 rename(q, old.c_str(), undoFrom_[q]);
                 undoName_[q].set(now.c_str()); undoFrom_[q] = f;
             }
-            seedEdit(); showVoice();
+            seedEdit(); followVoices();
             return;
         }
         keepUndo();
@@ -254,7 +271,8 @@ class Operatorz : public mpc::Plugin
             for (int j = 0; j < kPerCh; ++j) if (ofVoice(j)) put(chan(c, j), param(chan(c, j)).def);
             rename(c, "Init Voice", 0);
         }
-        seedEdit(); showVoice();
+        seedEdit();
+        if (k == kkcopy || k == kkswap) followVoices(); else showVoice();
     }
     void hands()                                     // once a block, before the settings are read: keys, voices, edit set
     {
@@ -279,15 +297,26 @@ class Operatorz : public mpc::Plugin
             if (quiet_ <= 0) brCmd_.fetch_or(1u << k, std::memory_order_acq_rel);
             set(brKey_[k], 0.0f); mark(brKey_[k]);
         }
+        for (int c = 0; c < 2; ++c)
+        {
+            int to = moved_[c].load(std::memory_order_acquire);
+            if (to <= 0) continue;
+            const int was = chBank_[c].load(), f = from_[c].load();
+            if (was >= kHouse && was != to)
+            {
+                if (f >> 6 == was) from_[c].store(to * 64 + (f & 63));
+                chBank_[c].store(to);
+                if (c == editCh_ && at(kbank) == was) showBank();
+            }
+            moved_[c].compare_exchange_strong(to, 0, std::memory_order_acq_rel);      // last: until then the worker leaves kept_ alone
+        }
         const int picked = picked_.exchange(0, std::memory_order_acq_rel);
         if (picked > 0)                              // a file loaded in the browser: its first voice goes to the picked channel
         {
-            put(kbank, (float)picked); lastBank_ = picked;
+            chBank_[editCh_].store(picked); showBank();
             put(kvoice, 1.0f); lastVoice_ = 0;
             opening_ = true;
         }
-        const int back = restored_.exchange(0, std::memory_order_acq_rel);
-        if (back > 0 && at(kbank) >= kHouse) { put(kbank, (float)back); lastBank_ = back; }
         if (brNew_.exchange(false, std::memory_order_acq_rel))
             for (int r = 0; r <= gcb::kRows; ++r) flip(brLabel_[r]);
         const int bank = at(kbank), n = at(kvoice);
@@ -295,6 +324,7 @@ class Operatorz : public mpc::Plugin
         {
             if (bank == 0) look_.store(true);                                                    // back at House I: look for voice files again
             lastBank_ = bank;
+            chBank_[editCh_].store(bank);
             opening_ = false;
             if (n == lastVoice_) showVoice();
         }
@@ -306,10 +336,9 @@ class Operatorz : public mpc::Plugin
             {
                 lastVoice_ = n;
                 if (n <= bank_->count) loadVoice(editCh_, bank_->v[n - 1], bank_->name[n - 1], bank * 64 + n);
-                if (opening_)                        // a file was opened to be heard: not into a channel that is switched off
+                if (opening_)                        // a file was opened to be heard: a channel that is off joins the other one
                 {
-                    if (editCh_ == 0 && at(kmode) == 1) put(kmode, 0.0f);
-                    else if (editCh_ == 1 && at(kmode) == 0 && get(klink) <= 0.0f) put(kmode, 1.0f);
+                    if ((editCh_ == 0 && at(kmode) == 1) || (editCh_ == 1 && at(kmode) == 0 && get(klink) <= 0.0f)) put(kmode, 2.0f);
                     opening_ = false;
                 }
             }
@@ -504,7 +533,9 @@ class Operatorz : public mpc::Plugin
     void bankTick()
     {
         delete retired_.exchange(nullptr, std::memory_order_acq_rel);
-        if (look_.exchange(false))
+        keepFiles();
+        const bool look = look_.exchange(false);
+        if (look)
         {
             files_ = listBanks(voicePlaces(plugin_), kMaxBanks);
             const std::vector<std::string> browsed = extra_;
@@ -513,13 +544,7 @@ class Operatorz : public mpc::Plugin
             mark(kbank);
             if (haveBank_ >= kHouse) haveBank_ = -1;
         }
-        std::string back;
-        { std::lock_guard<std::mutex> lk(txt_); back.swap(restorePath_); }
-        if (!back.empty())                                   // a project names the file it was using
-        {
-            const int i = addFile(back, (int)readSyx(readFile(back)).size());
-            if (i >= 0) { nameBanks(); restored_.store(kHouse + i + restorePart_, std::memory_order_release); haveBank_ = -1; }
-        }
+        for (int c = 0; c < 2; ++c) findKept(c, look);
         browserRound();
         const int want = at(kbank);
         if (want == haveBank_) return;
@@ -534,13 +559,43 @@ class Operatorz : public mpc::Plugin
         if (!b) b.reset(new VoiceBank());
         b->index = want;
         haveBank_ = want;
-        {
-            std::lock_guard<std::mutex> lk(txt_);
-            const bool file = want >= kHouse && want - kHouse < (int)files_.size();
-            keepPath_ = file ? files_[(size_t)(want - kHouse)].path : std::string();
-            keepPart_ = file ? files_[(size_t)(want - kHouse)].part : 0;
-        }
         delete pending_.exchange(b.release(), std::memory_order_acq_rel);
+    }
+    void keepFiles()                                 // a channel's place moved: remember which file is there
+    {
+        std::lock_guard<std::mutex> lk(txt_);
+        if (picking_.load(std::memory_order_acquire)) return;
+        for (int c = 0; c < 2; ++c)
+        {
+            if (kept_[c].find || moved_[c].load(std::memory_order_acquire) != 0) continue;
+            const int b = chBank_[c].load();
+            if (b == keptBank_[c]) continue;
+            const bool file = b >= kHouse && b - kHouse < (int)files_.size();
+            kept_[c].path = file ? files_[(size_t)(b - kHouse)].path : std::string();
+            kept_[c].part = file ? files_[(size_t)(b - kHouse)].part : 0;
+            keptBank_[c] = b;
+        }
+    }
+    int placeOf(const std::string& path, int part) const
+    {
+        for (size_t i = 0; i < files_.size(); ++i) if (files_[i].path == path && files_[i].part == part) return (int)i;
+        return -1;
+    }
+    void findKept(int c, bool again)                 // where is this channel's file now? again: the list has changed
+    {
+        Kept k;
+        { std::lock_guard<std::mutex> lk(txt_); k = kept_[c]; kept_[c].find = false; }
+        if (!k.find && !again) return;
+        if (k.path.empty()) { if (k.find) keptBank_[c] = -1; return; }
+        if (k.find && placeOf(k.path, k.part) < 0 && addFile(k.path, (int)readSyx(readFile(k.path)).size()) >= 0)
+        {
+            nameBanks(); mark(kbank);
+            findKept(1 - c, true);                   // it may have moved the other one
+        }
+        const int i = placeOf(k.path, k.part), now = chBank_[c].load();
+        keptBank_[c] = i < 0 ? now : kHouse + i;     // not there: keep its name, a drive can come back
+        if (i >= 0 && kHouse + i != now) moved_[c].store(kHouse + i, std::memory_order_release);
+        haveBank_ = -1;
     }
     static std::unique_ptr<VoiceBank> house(int n)
     {
@@ -583,7 +638,15 @@ class Operatorz : public mpc::Plugin
         for (size_t i = 0; i < files_.size(); ++i) if (files_[i].path == path && files_[i].part == 0) return (int)i;
         parts = std::min(parts, kMaxBanks);
         if (parts <= 0) return -1;
-        while ((int)files_.size() + parts > kMaxBanks) files_.pop_back();
+        std::string safe[2];
+        { std::lock_guard<std::mutex> lk(txt_); for (int c = 0; c < 2; ++c) safe[c] = kept_[c].path; }
+        while ((int)files_.size() + parts > kMaxBanks)       // full: the last file goes, but not one a channel is using
+        {
+            size_t i = files_.size();
+            while (i > 0 && (files_[i - 1].path == safe[0] || files_[i - 1].path == safe[1])) --i;
+            const std::string out = files_[i > 0 ? i - 1 : files_.size() - 1].path;
+            files_.erase(std::remove_if(files_.begin(), files_.end(), [&](const BankFile& f) { return f.path == out; }), files_.end());
+        }
         const int first = (int)files_.size();
         std::string s = path.substr(path.find_last_of('/') + 1);
         s.resize(std::min(s.size(), s.find_last_of('.')));
@@ -602,24 +665,26 @@ class Operatorz : public mpc::Plugin
         const unsigned cmd = brCmd_.exchange(0, std::memory_order_acq_rel);
         if (cmd == 0) return;
         const std::string path = browser_.run(cmd);
-        if (!path.empty())
-        {
-            const char* why = "";
-            const auto banks = readSyx(readFile(path), &why);
-            const int i = addFile(path, (int)banks.size());
-            if (i < 0) browser_.say(why);
-            else
-            {
-                nameBanks();
-                mark(kbank);
-                haveBank_ = -1;
-                picked_.store(kHouse + i, std::memory_order_release);
-                const int more = banks[0]->count - 1;      // the first voice plays; say where the others are (31 letters fit)
-                browser_.say(std::string("In ") + (at(kech) ? "B: " : "A: ") + banks[0]->name[0] + (more > 0 ? ", +" + std::to_string(more) + " on VOICES" : ""));
-            }
-        }
+        if (!path.empty()) openFile(path);
         brTexts();
         brNew_.store(true, std::memory_order_release);
+    }
+    void openFile(const std::string& path)           // LOAD: its first voice goes to the picked channel
+    {
+        const char* why = "";
+        const auto banks = readSyx(readFile(path), &why);
+        const int i = addFile(path, (int)banks.size());
+        if (i < 0) browser_.say(why);
+        else
+        {
+            nameBanks();
+            mark(kbank);
+            findKept(at(kech) ? 0 : 1, true);        // the other channel's file may have another place now
+            haveBank_ = -1;
+            picked_.store(kHouse + i, std::memory_order_release);
+            const int more = banks[0]->count - 1;      // the first voice plays; say where the others are (31 letters fit)
+            browser_.say(std::string("In ") + (at(kech) ? "B: " : "A: ") + banks[0]->name[0] + (more > 0 ? ", +" + std::to_string(more) + " on VOICES" : ""));
+        }
     }
 
     void workerLoop()
@@ -645,6 +710,7 @@ public:
     Operatorz() : mpc::Plugin(makeInfo())
     {
         for (auto& d : dirty_) d.store(false);
+        for (int c = 0; c < 2; ++c) { chBank_[c].store(0); moved_[c].store(0); }
         std::vector<float> base;
         for (int i = 0; i < Count; ++i)
         {
@@ -725,6 +791,7 @@ public:
     }
     // the probe runs without the worker: one of its rounds now, an end to the quiet after a load, another place to look for files
     void testBank() { bankTick(); }
+    void testOpen(const std::string& path) { openFile(path); }
     void testAwake() { quiet_ = 0; }
     int testPending() const { return nDirty_.load(); }         // changes the MPC has not been told about yet
     int testBrowserKey(int k) const { return brKey_[k]; }
@@ -740,7 +807,12 @@ public:
         const int v[2] = {f.a, f.b};
         for (int c = 0; c < 2; ++c) { chName_[c].set(kVoices[v[c]].name); from_[c].store((v[c] / 32) * 64 + v[c] % 32 + 1); }
     }
-    void beforeLoad() { picking_.store(true, std::memory_order_release); for (int j = kSound; j < Count; ++j) shown_[j - kSound] = get(j); }
+    void beforeLoad()
+    {
+        picking_.store(true, std::memory_order_release);
+        loaded_[0] = loaded_[1] = Kept(); loadedBank_ = -1;
+        for (int j = kSound; j < Count; ++j) shown_[j - kSound] = get(j);
+    }
     void afterLoad(int program)                      // -1: a project
     {
         for (int j = kSound; j < Count; ++j) set(j, shown_[j - kSound]);
@@ -750,6 +822,18 @@ public:
         lastBank_ = at(kbank); lastVoice_ = at(kvoice);
         editCh_ = std::min(1, std::max(0, at(kech))); editOp_ = std::min(5, std::max(0, at(keop)));
         for (int k = 0; k < kEditN; ++k) { const float v = get(realOf(k, editCh_, editOp_)); set(kEdit + k, v); lastE_[k] = lastR_[k] = v; }
+        {
+            const int e = editCh_, o = 1 - e, f = from_[o].load() >> 6;
+            std::lock_guard<std::mutex> lk(txt_);
+            if (program < 0 && loadedBank_ < 0)      // up to 0.2.4 a song named one file; the other channel's voice may be from it too
+            {
+                if (f == lastBank_) loaded_[1] = loaded_[0];
+                else if (f >= kHouse) from_[o].store(0);
+            }
+            chBank_[e].store(lastBank_);
+            chBank_[o].store(program < 0 && loadedBank_ >= 0 ? loadedBank_ : f == lastBank_ || (f < kHouse && from_[o].load() > 0) ? f : lastBank_);
+            for (int c = 0; c < 2; ++c) { kept_[c] = loaded_[c == e ? 0 : 1]; kept_[c].find = true; moved_[c].store(0); }
+        }
         flip(kNameA); flip(kNameA + 1);
         haveUndo_ = false;
         picking_.store(false, std::memory_order_release);
@@ -759,8 +843,14 @@ public:
         out.assign(4 + 2 * 20, 0);
         std::memcpy(out.data(), "OZ01", 4);
         {
-            std::lock_guard<std::mutex> lk(txt_);      // the voice file in use: its bank part, then its path
-            if (!keepPath_.empty()) { out.push_back((uint8_t)keepPart_); out.insert(out.end(), keepPath_.begin(), keepPath_.end()); }
+            // the picked channel's voice file: its bank part, then its path (all that 0.2.4 reads: the 0 ends the path for it);
+            // then 0, the other channel's place on the Voice Bank knob, its part and path
+            std::lock_guard<std::mutex> lk(txt_);
+            const int e = std::min(1, std::max(0, at(kech)));
+            const Kept &a = kept_[e], &b = kept_[1 - e];
+            out.push_back((uint8_t)a.part); out.insert(out.end(), a.path.begin(), a.path.end());
+            out.push_back(0); out.push_back((uint8_t)chBank_[1 - e].load());
+            out.push_back((uint8_t)b.part); out.insert(out.end(), b.path.begin(), b.path.end());
         }
         for (int c = 0; c < 2; ++c)
         {
@@ -773,11 +863,15 @@ public:
     void loadExtraState(const uint8_t* d, size_t size) override
     {
         if (size < 44 || std::memcmp(d, "OZ01", 4) != 0) return;
-        if (size > 45 && size <= 1100)
+        if (size > 45 && size <= 8300)
         {
-            std::lock_guard<std::mutex> lk(txt_);
-            restorePart_ = d[44];
-            restorePath_.assign((const char*)d + 45, size - 45);
+            const char *p = (const char*)d + 45, *end = (const char*)d + size, *z = std::find(p, end, '\0');
+            loaded_[0].part = d[44]; loaded_[0].path.assign(p, z);
+            if (end - z >= 3)
+            {
+                loadedBank_ = std::min(kHouse + kMaxBanks - 1, (int)(uint8_t)z[1]);
+                loaded_[1].part = (uint8_t)z[2]; loaded_[1].path.assign(z + 3, end);
+            }
         }
         for (int c = 0; c < 2; ++c)
         {
