@@ -124,6 +124,8 @@ inline std::vector<std::string> voicePlaces(const std::string& plugin) {
             for (auto& q : n) add(std::string(root) + "/" + q + "/Operatorz Voices");
         }
 #endif
+    // last, so files found before keep their numbers: the shipped Banks folder, or one made straight in the plugin's folder
+    if (!plugin.empty()) { add(plugin + "/Content/Banks"); add(plugin + "/Banks"); }
     return p;
 }
 inline std::string fit(const std::string& s, size_t most) { return s.size() <= most ? s : s.substr(0, most - 8) + ".." + s.substr(s.size() - 6); }

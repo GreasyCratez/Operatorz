@@ -13,7 +13,7 @@ The list, in order:
 import json
 import pathlib
 
-VERSION = "0.2.5"
+VERSION = "0.2.7"
 UID = "Oprz"
 DESCRIPTION = (
     "Two complete six-operator FM synthesizers under one keyboard, played alone, layered or split, in the manner of the 1983 flagship: 32 "

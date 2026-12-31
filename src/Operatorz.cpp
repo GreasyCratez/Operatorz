@@ -17,6 +17,7 @@
 // The parameter list comes from tools/panel.py (src/oz_params.h), voices and performances from tools/bank.py (src/oz_bank.h).
 // Parameter 0 is Volume, which the MPC nudges on every load.
 #include "oz_engine.h"
+#include "gc_levels.h"
 #include "oz_syx.h"
 #include "gc_browser.h"
 #include "oz_bank.h"
@@ -117,7 +118,7 @@ class Operatorz : public mpc::Plugin
         i.vendor = "GreasyCratez";
         i.isInstrument = true;
         i.uniqueId = MPC_FOURCC('O', 'p', 'r', 'z');
-        i.version = 2050;                            // 0.2.5 = X*10000 + Y*1000 + Z*10
+        i.version = 2070;                            // 0.2.7 = X*10000 + Y*1000 + Z*10
         i.numInputs = 0;
         i.numOutputs = 2;
         i.tailSamples = 441000;
@@ -729,13 +730,13 @@ public:
             for (int j = 0; j < f.count; ++j) v[(size_t)f.set[j].id] = f.set[j].v;
             v[kbank] = (float)(f.a / 32); v[kvoice] = (float)(f.a % 32 + 1);
             for (int k = 0; k < kEditN; ++k) v[(size_t)(kEdit + k)] = v[(size_t)realOf(k, 0, 0)];
-            addProgram(f.name, v);
+            addProgram(f.name, gclev::level(f.name, v));
         }
         {                                              // Init: both channels the plain starting voice, dry. Last, so none moves
             std::vector<float> v = base;
             v[kchorus] = 0.0f; v[krmix] = 0.0f;
             for (int k = 0; k < kEditN; ++k) v[(size_t)(kEdit + k)] = v[(size_t)realOf(k, 0, 0)];
-            addProgram("Init", v);
+            addProgram("Init", gclev::level("Init", v));
         }
         plugin_ = pluginFolder();
         labels_ = {kHouseName[0], kHouseName[1]};

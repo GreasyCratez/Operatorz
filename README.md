@@ -1,4 +1,4 @@
-# GreasyCratez Operatorz 0.2.5
+# GreasyCratez Operatorz 0.2.7
 
 ![Operatorz](docs/screenshots/operatorz.png)
 
@@ -45,6 +45,8 @@ Its first voice loads into the channel you picked with **A | B**; the other voic
 **A file for each channel:** press **A** and load a file, then press **B** and load another. Each channel keeps its own bank and voice, and Bank and
 Voice show those of the channel you picked. If the channel was off, Key Mode goes to **Dual** so that both play. The song remembers both files.
 
+**Or the plugin's own folder:** put the files in `Content/Banks`. They appear on the Voice Bank knob. Updating the plugin replaces that folder, so keep a copy of your files.
+
 **Or a fixed folder**, to have your banks on the Voice Bank knob from the start:
 
 1. On an MPC drive (a USB stick, an SD card, the SSD), make a folder named **`Operatorz Voices`** at the top and put your `.syx` or `.sysex` files in it. Folders
@@ -58,6 +60,8 @@ files you find.
 
 ## Status (honest)
 
+- **0.2.7**: finds .syx files in a `Banks` folder in the plugin folder. Tested on the MPC Key 61 (MPC OS 3.11.0.12).
+- **0.2.6**: factory preset volumes evened out, so this plugin matches the other GreasyCratez instruments. Saved projects keep their volume.
 - **0.2.5 was tested on an MPC Key 61** (MPC OS 3.11.0.12), 2026-12-28. Not tried on a 64-bit MPC. The measurements below were made on a PC.
 - PC measurements (`python tools/probe.py`): pitch within 0.1 cent; all 32 algorithms match a separate high-precision calculation; no clicks
   when voices, programs or algorithms change; damaged voice files are refused; hundreds of random settings without a bad sample or a hanging note.
